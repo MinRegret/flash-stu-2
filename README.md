@@ -30,7 +30,7 @@ Flash STU is a hybrid architecture that interleaves spectral state space model l
 - 💨 **Efficient Attention**: Sliding window attention using [Flash Attention 2](https://github.com/Dao-AILab/flash-attention)
 - 🔧 **HuggingFace Compatible**: Fully compatible with HuggingFace `transformers` API
 - 🎯 **Advanced Features**: 
-  - KV caching for generation
+  - Attention layers cache keys and values. STU layers cache their inputs and recompute the convolution over the current prefix.
   - Gradient checkpointing
   - STU MLP sandwiching
   - Memory-efficient tiling
@@ -225,13 +225,14 @@ output = model.generate(input_ids, max_length=100)
 
 ### 6. Memory-Efficient Tiling
 
+Tiling splits the projected output channels. Each tile uses all input channels, so it preserves the dense projection. If both tile sizes are set, the smaller one determines the width.
+
 ```python
 # Use tiling for large models with limited memory
 config = FlashSTUConfig(
     n_embd=2048,
     n_layers=24,
     use_approx=True,     # Required for tiling
-    d_in_tile=512,       # Tile input dimension
     d_out_tile=512,      # Tile output dimension
 )
 

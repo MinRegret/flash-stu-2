@@ -44,7 +44,7 @@ class FlashSTUConfig(PretrainedConfig):
         stu_mlp_hidden_size (int, optional): Hidden dimension for STU sandwiching MLP. 
             If None, uses n_embd. Defaults to None.
         filter_path (str, optional): Path to pre-computed spectral filters. Defaults to None.
-        d_in_tile (int, optional): Input dimension tile size for memory optimization. Defaults to None.
+        d_in_tile (int, optional): Legacy alias for the projected channel tile size. Defaults to None.
         d_out_tile (int, optional): Output dimension tile size for memory optimization. Defaults to None.
     
     Example:

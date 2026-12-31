@@ -255,8 +255,11 @@ def flash_convolve(
     bsz, seq_len, d_in = u.shape
     _, K = v.shape
 
-    padded_len = nearest_power_of_two(seq_len, round_up=True)
+    # A short prefix still uses the full precomputed filter bank. Pad the
+    # two operands independently to the same FFT input length.
+    padded_len = nearest_power_of_two(max(seq_len, v.size(0)), round_up=True)
     pad_len = padded_len - seq_len
+    v_padded = F.pad(v.transpose(0, 1), (0, padded_len - v.size(0))).float().contiguous()
 
     if return_both:
         # Compute both branches (for standard Hankel)
@@ -268,11 +271,10 @@ def flash_convolve(
 
         if use_approx:
             u_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).contiguous()
-            v_padded = F.pad(v.transpose(0, 1), (0, pad_len)).to(torch.float32).contiguous()
             u_conv = torch.stack([u_padded, u_padded * sgn], dim=0).reshape(2 * bsz, d_in, padded_len)
         else:
             u_k_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).repeat_interleave(K, dim=1).contiguous()
-            v_padded = F.pad(v.transpose(0, 1), (0, pad_len)).to(torch.float32).repeat(d_in, 1).contiguous()
+            v_padded = v_padded.repeat(d_in, 1)
             u_conv = torch.stack([u_k_padded, u_k_padded * sgn], dim=0).reshape(2 * bsz, K * d_in, padded_len)
 
         U_conv = flash_fft(u_conv, v_padded)
@@ -292,10 +294,9 @@ def flash_convolve(
         # Only compute plus branch (for Hankel-L)
         if use_approx:
             u_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).contiguous()
-            v_padded = F.pad(v.transpose(0, 1), (0, pad_len)).to(torch.float32).contiguous()
         else:
             u_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).repeat_interleave(K, dim=1).contiguous()
-            v_padded = F.pad(v.transpose(0, 1), (0, pad_len)).to(torch.float32).repeat(d_in, 1).contiguous()
+            v_padded = v_padded.repeat(d_in, 1)
 
         U_conv = flash_fft(u_padded, v_padded)
         U_conv = U_conv[..., :seq_len]
