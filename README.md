@@ -51,7 +51,7 @@ This project uses [uv](https://docs.astral.sh/uv/) for fast, reproducible depend
 ### Quick Setup (Recommended)
 
 ```bash
-git clone https://github.com/hazan-lab/flash-stu-2.git
+git clone https://github.com/MinRegret/flash-stu-2.git
 cd flash-stu-2
 uv sync
 ```
@@ -85,7 +85,7 @@ pip install -e .
 ### Install from Source
 
 ```bash
-uv pip install git+https://github.com/hazan-lab/flash-stu-2.git
+uv pip install git+https://github.com/MinRegret/flash-stu-2.git
 ```
 
 > **Note**: Installing from source will only install the core dependencies. For full performance, manually install Flash Attention and Flash FFT Conv as shown above.
