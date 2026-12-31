@@ -90,31 +90,23 @@ class STULayer(nn.Module):
             # Standard STU without sandwiching
             h = self.stu(h)
         
-        x.add_(h)
+        x = x + h
         
         # MLP path
-        x.add_(self.mlp(self.mlp_norm(x).to(x.dtype)))
+        x = x + self.mlp(self.mlp_norm(x).to(x.dtype))
         return x
     
     def forward(self, x: torch.Tensor, past_key_value=None, use_cache=False):
-        """
-        Forward pass. STU layers don't use KV cache, so past_key_value is ignored.
-        
-        Args:
-            x: Input tensor [batch_size, seq_len, d_model]
-            past_key_value: Ignored (for interface compatibility with AttentionLayer)
-            use_cache: Ignored (for interface compatibility with AttentionLayer)
-        
-        Returns:
-            If use_cache=False: output tensor
-            If use_cache=True: (output tensor, None)
-        """
+        """Cache layer inputs and recompute the causal convolution on the prefix."""
+        length = x.size(1)
+        if past_key_value is not None:
+            x = torch.cat((past_key_value[0], x), dim=1)
+        history = (x,) if use_cache else None
         # Use gradient checkpointing if enabled and training
         if self.config.use_gradient_checkpointing and self.training:
             x = checkpoint(self._forward_impl, x, use_reentrant=False)
         else:
             x = self._forward_impl(x)
         
-        if use_cache:
-            return x, None  # since STU layers don't have KV cache
-        return x
+        x = x[:, -length:]
+        return (x, history) if use_cache else x

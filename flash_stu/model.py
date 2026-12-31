@@ -226,7 +226,7 @@ class FlashSTU(PreTrainedModel):
             top_k: Keep only top k tokens with highest probability
             top_p: Keep top tokens with cumulative probability >= top_p (nucleus sampling)
             do_sample: Whether to sample or use greedy decoding
-            use_cache: Whether to use KV caching (default: True, much faster)
+            use_cache: Whether to use KV caching (STU layers recompute their prefix)
         
         Returns:
             Generated token IDs [batch_size, max_length]
@@ -244,7 +244,7 @@ class FlashSTU(PreTrainedModel):
         
         for step in range(max_length - input_ids.shape[1]):
             # For the first step, use full input. After that, only use the last token with cache
-            if use_cache and past_key_values is not None:
+            if use_cache and past_key_values is not None and generated.size(1) <= self.config.seq_len:
                 # Only pass the last token (KV cache handles the rest)
                 input_seq = generated[:, -1:]
             else:

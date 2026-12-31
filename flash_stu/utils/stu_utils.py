@@ -204,6 +204,8 @@ def convolve(
     if sgn is None:
         sgn = torch.full((1, seq_len, 1), 1, device=u.device)
         sgn[:, 1::2] *= -1
+    else:
+        sgn = sgn[:, :seq_len]
 
     if return_both:
         # Compute both branches (for standard Hankel)
@@ -261,6 +263,8 @@ def flash_convolve(
         if sgn is None:
             sgn = torch.full((1, 1, padded_len), 1, device=u.device)
             sgn[:, :, 1::2] = -1
+        else:
+            sgn = sgn[:, :, :padded_len]
 
         if use_approx:
             u_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).contiguous()

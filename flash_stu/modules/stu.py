@@ -127,7 +127,7 @@ class STU(nn.Module):
         d_out_tile: int = None
     ) -> torch.Tensor:
         """
-        For nowm, I just implemented the diagonal block decomposition, when d_in == d_out.
+        Tile output channels while retaining all input contributions.
         """
         if not self.use_approx:
             raise NotImplementedError("Tiling only supported for use_approx=True")
@@ -146,7 +146,7 @@ class STU(nn.Module):
             return self._forward_standard(x)
         
         return_both = not self.use_hankel_L
-        return self._tile_diagonal_blocks(x, tile_size, return_both)
+        return self._tile_outputs(x, tile_size, return_both)
     
     def _compute_tile_conv(
         self,
@@ -167,7 +167,7 @@ class STU(nn.Module):
 
         return spectral_plus if not return_both else spectral_plus + spectral_minus
     
-    def _tile_diagonal_blocks(
+    def _tile_outputs(
         self, 
         x: torch.Tensor, 
         tile_size: int, 
@@ -178,11 +178,10 @@ class STU(nn.Module):
         for i in range(0, self.d_in, tile_size):
             end = min(i + tile_size, self.d_in)
             
-            x_tile = x[..., i:end]
-            M_in_tile = self.M_inputs[i:end, i:end]
+            M_in_tile = self.M_inputs[:, i:end]
             M_filt_tile = self.M_filters[:, i:end]
             
-            x_proj = x_tile @ M_in_tile
+            x_proj = x @ M_in_tile
             phi_proj = self.phi @ M_filt_tile
             
             tile_result = self._compute_tile_conv(x_proj, phi_proj, return_both)
