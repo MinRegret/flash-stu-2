@@ -1,5 +1,17 @@
 import gc
 
+import torch.nn.functional as F
+
+
+def next_token_loss(model, inputs, targets):
+    """Score every loader target, including the token beyond each input row."""
+    # DistributedDataloader has already shifted targets. Supplying them as
+    # Hugging Face labels would shift a second time and discard the last logit.
+    logits = model(input_ids=inputs, use_cache=False).logits
+    return F.cross_entropy(logits.flatten(0, 1), targets.flatten())
+
+
+
 class GarbageCollection:
     def __init__(self, gc_freq=1000):
         assert gc_freq > 0, "gc_freq must be a positive integer"

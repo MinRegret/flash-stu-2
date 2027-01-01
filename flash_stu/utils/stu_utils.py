@@ -268,6 +268,7 @@ def flash_convolve(
             sgn[:, :, 1::2] = -1
         else:
             sgn = sgn[:, :, :padded_len]
+        sgn = sgn.to(torch.bfloat16)  # Keep stacked inputs in the kernel's dtype.
 
         if use_approx:
             u_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).contiguous()
@@ -289,7 +290,7 @@ def flash_convolve(
             U_plus = u_plus.view(bsz, d_in, K, seq_len).permute(0, 3, 2, 1).contiguous()
             U_minus = u_minus.view(bsz, d_in, K, seq_len).permute(0, 3, 2, 1).contiguous() * sgn
 
-        return U_plus, U_minus
+        return U_plus.to(u.dtype), U_minus.to(u.dtype)
     else:
         # Only compute plus branch (for Hankel-L)
         if use_approx:
@@ -306,4 +307,4 @@ def flash_convolve(
         else:
             U_plus = U_conv.view(bsz, d_in, K, seq_len).permute(0, 3, 2, 1).contiguous()
 
-        return U_plus, None
+        return U_plus.to(u.dtype), None

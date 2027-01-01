@@ -127,11 +127,12 @@ class MiniSTU(nn.Module):
         # FFT length for convolution
         self.n = nearest_power_of_two(seq_len * 2 - 1, round_up=True)
 
-        # FlashFFTConv setup (uses padded_len = nearest power of 2 of seq_len)
+        # FlashFFTConv takes the transform size. Both operands have up to
+        # seq_len entries, so use the same linear-convolution size as PyTorch.
         self.use_flash_fft = use_flash_fft and flash_fft_available
         if self.use_flash_fft:
             padded_len = nearest_power_of_two(seq_len, round_up=True)
-            self.flash_fft = FlashFFTConv(padded_len, dtype=torch.bfloat16).to(self.device)
+            self.flash_fft = FlashFFTConv(self.n, dtype=torch.bfloat16).to(self.device)
             # FlashFFTConv sign tensor: shape [1, 1, padded_len] (channel-last layout)
             flash_sgn = torch.full((1, 1, padded_len), 1, device=self.device)
             flash_sgn[:, :, 1::2] = -1
@@ -237,6 +238,9 @@ class MiniSTU(nn.Module):
         if self.backend == 'lds':
              return self.distill_stu(x)
         
+        if not 1 <= L <= self.seq_len:
+            raise ValueError(f"Expected a sequence length in [1, {self.seq_len}], got {L}")
+
         # Spectral convolution: convolve input with spectral filters
         # U_plus, U_minus: [B, L, K, I]
         return_both = not self.use_hankel_L

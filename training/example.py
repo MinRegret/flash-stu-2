@@ -24,15 +24,7 @@ from distributed import (
 )
 from flash_stu.config import FlashSTUConfig
 from flash_stu.model import FlashSTU
-from flash_stu.utils.stu_utils import get_spectral_filters
-from flash_stu.utils.training import GarbageCollection, linear_decay_with_warmup
-
-try:
-    from liger_kernel.transformers.cross_entropy import LigerCrossEntropyLoss as CrossEntropyLoss
-except ImportError as e:
-    print(f"Unable to import Triton-based cross entropy loss: {e}. Falling back to PyTorch implementation.")
-    from torch.nn import CrossEntropyLoss
-
+from flash_stu.utils.training import GarbageCollection, linear_decay_with_warmup, next_token_loss
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 logger = logging.getLogger(__name__)
@@ -174,7 +166,6 @@ def main():
         lr=max_lr,
         fused=torch.cuda.is_available(),
     )
-    loss_fn = CrossEntropyLoss()
 
     # Create the log directory to write checkpoints to and log to
     log_dir = "log"
@@ -257,14 +248,9 @@ def main():
                 for i, batch in zip(range(val_steps), val_loader, strict=False):
                     inputs, targets = batch
                     inputs, targets = inputs.to(device), targets.to(device)
-                    if torch_dtype != torch.float32:
-                        with autocast(device_type=device.type, dtype=torch_dtype, cache_enabled=cache_enabled):
-                            outputs = model(input_ids=inputs, labels=targets)
-                    else:
-                        outputs = model(input_ids=inputs, labels=targets)
-
-                    # Model now returns dict with loss already computed
-                    loss = outputs.loss if hasattr(outputs, 'loss') else outputs['loss']
+                    with autocast(device_type=device.type, dtype=torch_dtype,
+                                  enabled=torch_dtype != torch.float32, cache_enabled=cache_enabled):
+                        loss = next_token_loss(model, inputs, targets)
                     loss = loss / val_steps
                     val_loss += loss.detach().float()
 
@@ -300,14 +286,9 @@ def main():
                 context = nullcontext()
                 
             with context:
-                if torch_dtype != torch.float32:
-                    with autocast(device_type=device.type, dtype=torch_dtype, cache_enabled=cache_enabled):
-                        outputs = model(input_ids=inputs, labels=targets)
-                else:
-                    outputs = model(input_ids=inputs, labels=targets)
-
-                # Model now returns dict with loss already computed
-                loss = outputs.loss if hasattr(outputs, 'loss') else outputs['loss']
+                with autocast(device_type=device.type, dtype=torch_dtype,
+                              enabled=torch_dtype != torch.float32, cache_enabled=cache_enabled):
+                    loss = next_token_loss(model, inputs, targets)
                 loss = loss / gradient_accumulation_steps
                 train_loss += loss.detach().float()
                 scaler.scale(loss).backward() if use_scaler else loss.backward()

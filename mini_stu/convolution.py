@@ -52,6 +52,8 @@ def convolve(
     if sgn is None:
         sgn = torch.full((1, seq_len, 1), 1, device=u.device, dtype=dtype)
         sgn[:, 1::2] *= -1
+    else:
+        sgn = sgn[:, :seq_len]
 
     if use_approx:
         # Approximation mode (less common)
@@ -116,7 +118,7 @@ def flash_convolve(
     _, K = v.shape
 
     from .utils import nearest_power_of_two
-    padded_len = nearest_power_of_two(seq_len, round_up=True)
+    padded_len = nearest_power_of_two(max(seq_len, v.size(0)), round_up=True)
     pad_len = padded_len - seq_len
 
     # FlashFFTConv expects layout: (batch, channels, length)
@@ -124,13 +126,14 @@ def flash_convolve(
     # u: [B, L, d_in] → pad → [B, d_in, padded_len] → repeat_interleave K → [B, K*d_in, padded_len]
     # v: [L, K] → pad → [K, padded_len] → repeat d_in → [K*d_in, padded_len]
     u_padded = F.pad(u.transpose(1, 2), (0, pad_len)).to(torch.bfloat16).repeat_interleave(K, dim=1).contiguous()
-    v_padded = F.pad(v.transpose(0, 1), (0, pad_len)).to(torch.float32).repeat(d_in, 1).contiguous()
+    v_padded = F.pad(v.transpose(0, 1), (0, padded_len - v.size(0))).to(torch.float32).repeat(d_in, 1).contiguous()
 
     if return_both:
         if sgn is None:
             sgn = torch.full((1, 1, padded_len), 1, device=u.device)
             sgn[:, :, 1::2] = -1
 
+        sgn = sgn[:, :, :padded_len].to(u_padded.dtype)
         u_conv = torch.stack([u_padded, u_padded * sgn], dim=0).reshape(2 * bsz, K * d_in, padded_len)
         U_conv = flash_fft(u_conv, v_padded)
         U_conv = U_conv[..., :seq_len]
@@ -141,10 +144,10 @@ def flash_convolve(
         U_plus = u_plus.view(bsz, d_in, K, seq_len).permute(0, 3, 2, 1).contiguous()
         U_minus = u_minus.view(bsz, d_in, K, seq_len).permute(0, 3, 2, 1).contiguous() * sgn_trunc
 
-        return U_plus, U_minus
+        return U_plus.to(u.dtype), U_minus.to(u.dtype)
     else:
         U_conv = flash_fft(u_padded, v_padded)
         U_conv = U_conv[..., :seq_len]
         U_plus = U_conv.view(bsz, d_in, K, seq_len).permute(0, 3, 2, 1).contiguous()
-        return U_plus, None
+        return U_plus.to(u.dtype), None
 

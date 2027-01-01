@@ -123,7 +123,7 @@ class FlashSTU(PreTrainedModel):
             input_ids: Token IDs of shape [batch_size, seq_len]
             attention_mask: Attention mask (currently unused, for HF compatibility)
             past_key_values: Tuple of past key/value pairs for each layer (for KV caching)
-            labels: Labels for computing language modeling loss [batch_size, seq_len]
+            labels: Unshifted token IDs for language modeling loss [batch_size, seq_len]
             use_cache: Whether to return present key/values for caching
             output_hidden_states: Whether to return hidden states
             return_dict: Whether to return a dict (always True for HF compatibility)
@@ -428,9 +428,9 @@ class FlashSTU(PreTrainedModel):
     def _init_weights(self, module):
         """Initialize weights for different module types."""
         if isinstance(module, nn.Linear):
-            if hasattr(module, "SCALE_INIT"):
-                self.std *= (2 * self.n_layers) ** -0.5
-            torch.nn.init.normal_(module.weight, mean=0.0, std=self.std)
+            # Only the tagged residual projection gets the depth correction.
+            std = self.std * (2 * self.n_layers) ** -0.5 if hasattr(module, "SCALE_INIT") else self.std
+            torch.nn.init.normal_(module.weight, mean=0.0, std=std)
             if module.bias is not None:
                 torch.nn.init.zeros_(module.bias)
         elif isinstance(module, nn.Embedding):
@@ -445,7 +445,6 @@ class FlashSTU(PreTrainedModel):
                     torch.nn.init.xavier_normal_(module.M_phi_minus)
         elif isinstance(module, Attention):
             torch.nn.init.xavier_normal_(module.c_attn.weight)
-            torch.nn.init.xavier_normal_(module.c_proj.weight)
             if module.c_attn.bias is not None:
                 torch.nn.init.zeros_(module.c_attn.bias)
             if module.c_proj.bias is not None:

@@ -331,7 +331,22 @@ config = FlashSTUConfig(
 
 ## Training
 
-An example LLM pretraining script is provided in [`example.py`](training/example.py) for you to test out the repository.
+The [pretraining script](training/example.py) uses the loader’s one-token-ahead
+targets directly for both training and validation. When calling `FlashSTU` with
+`labels=` yourself, pass unshifted token IDs as in the example above.
+
+**Comparing historical runs.** Starting at [02aadd5](https://github.com/MinRegret/flash-stu-2/commit/02aadd5)
+and through [9f9745b](https://github.com/MinRegret/flash-stu-2/commit/9f9745b), the example shifted
+the loader’s targets twice. Losses from that path measure two-token prediction.
+Re-evaluate those checkpoints on a common next-token objective before comparing
+them. Start a fresh run in a separate log directory for any training comparison
+that depends on the corrected objective or the corrected hybrid initialization.
+Loading a checkpoint preserves its learned weights.
+
+MiniSTU’s FlashFFTConv path originally used a circular convolution at
+[de88a70](https://github.com/MinRegret/flash-stu-2/commit/de88a70).
+For experiments that used it, recheck causality with the corrected linear
+convolution. The separate LDS backend does not use this kernel.
 
 If your compute cluster does not have internet access, you will need to pre-download the entire dataset before running the example training script.
 

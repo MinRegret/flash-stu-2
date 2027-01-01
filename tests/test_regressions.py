@@ -14,9 +14,6 @@ def test_stu_paths(tmp_path, hankel_l):
                             use_flash_fft=False, filter_path=str(path),
                             torch_dtype=torch.float32, use_hankel_L=hankel_l)
     model = FlashSTU(config)
-    for param in model.parameters():
-        if param.ndim == 2:
-            torch.nn.init.normal_(param, std=.3)
     ids = torch.arange(8).view(1, -1)
     out = model(ids, labels=ids, output_hidden_states=True)
     assert out.hidden_states[0] is not out.hidden_states[1]
@@ -69,6 +66,7 @@ def test_short_flash_convolution(approx, both):
     def cpu_conv(inputs, kernels):
         # Exercise the FlashFFT adapter using a per-channel causal convolution.
         assert inputs.size(-1) == kernels.size(-1)
+        assert inputs.dtype == torch.bfloat16
         return torch.fft.irfft(
             torch.fft.rfft(inputs.float(), n=16) * torch.fft.rfft(kernels, n=16), n=16
         )[..., :inputs.size(-1)]
