@@ -31,6 +31,8 @@ class FlashSTUConfig(PretrainedConfig):
         use_approx (bool, optional): Whether to use approximation mode for STU (project then convolve).
             When True, uses ~50x fewer parameters per STU layer. Recommended for scalability. 
             Defaults to True.
+        filter_mode (str, optional): "independent", "split" or "legacy" for signed
+            approximate filters. Defaults to "independent" for new models.
         use_attn (bool, optional): Whether to use attention layers (if False, STU-only). 
             Defaults to True.
         use_cache (bool, optional): Whether to enable KV caching for generation. Defaults to True.
@@ -68,6 +70,11 @@ class FlashSTUConfig(PretrainedConfig):
             output['torch_dtype'] = str(self.torch_dtype).replace('torch.', '')
         return output
 
+    @classmethod
+    def from_dict(cls, config_dict, **kwargs):
+        # Hugging Face loads weights directly, bypassing module load hooks.
+        return super().from_dict({"filter_mode": "legacy", **config_dict}, **kwargs)
+
     def __init__(
         self,
         bsz: int = 1,
@@ -95,8 +102,11 @@ class FlashSTUConfig(PretrainedConfig):
         filter_path: str = None,  # Path to load pre-computed spectral filters
         d_in_tile: int = None,
         d_out_tile: int = None,
+        filter_mode: str = "independent",
         **kwargs,
     ):
+        # Transformers 4.57 serializes the older torch_dtype field as dtype.
+        torch_dtype = kwargs.pop("dtype", torch_dtype)
         super().__init__(tie_word_embeddings=tie_word_embeddings, **kwargs)
         self.bsz = bsz
         self.n_embd = n_embd
@@ -114,6 +124,7 @@ class FlashSTUConfig(PretrainedConfig):
         self.use_hankel_L = use_hankel_L
         self.use_flash_fft = use_flash_fft
         self.use_approx = use_approx
+        self.filter_mode = filter_mode
         self.use_attn = use_attn
         self.use_cache = use_cache
         self.use_gradient_checkpointing = use_gradient_checkpointing

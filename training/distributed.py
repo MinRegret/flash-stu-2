@@ -5,9 +5,9 @@ import socket
 import sys
 from packaging.version import parse as version_parse
 from functools import partial
+from safetensors import safe_open
 from safetensors.torch import save_file, load_file
 import numpy as np
-import psutil
 import torch
 import torch.cuda.nccl as nccl
 import torch.distributed as dist
@@ -86,6 +86,8 @@ def setup_distributed(seed: int = 1337) -> tuple[torch.device, int, int, int, bo
 
 
 def log_system_info(world_size: int, rank: int):
+    import psutil
+
     logger.info(f"System info for rank {rank}:")
     logger.info(f"CPU count: {psutil.cpu_count()}")
     logger.info(f"Total RAM: {psutil.virtual_memory().total / (1024**3):.2f} GB")
@@ -122,6 +124,16 @@ def find_checkpoint(log_dir: str) -> str:
     return latest_checkpoint, misc_checkpoint
 
 
+def filter_mode_for_run(config, checkpoints):
+    """Select the saved parameter layout *before* creating model and Adam state."""
+    if not checkpoints:
+        return config.get("filter_mode", "independent")
+    with safe_open(checkpoints[0], framework="pt", device="cpu") as model:
+        mode = (model.metadata() or {}).get("filter_mode", "legacy")
+    logger.info(f"Resuming filter_mode={mode} from {checkpoints[0]}")
+    return mode
+
+
 def load_checkpoint(model_path: str, misc_path: str, model, optimizer, device):
     model_checkpoint = load_file(model_path)
     model.load_state_dict(model_checkpoint)
@@ -143,7 +155,14 @@ def save_checkpoint(
     model_checkpoint_path = os.path.join(log_dir, f"model_{step:05d}.safetensors")
     other_checkpoint_path = os.path.join(log_dir, f"other_checkpoints_{step:05d}.pt")
 
-    save_file(model_checkpoint, model_checkpoint_path)
+    # Safetensors cannot serialize aliases. Retain both names for strict
+    # loaders and preserve the model's tie when loading in-place.
+    head, embedding = "lm_head.weight", "tok_emb.weight"
+    if head in model_checkpoint and embedding in model_checkpoint:
+        if model_checkpoint[head].data_ptr() == model_checkpoint[embedding].data_ptr():
+            model_checkpoint = {**model_checkpoint, head: model_checkpoint[head].clone()}
+    save_file(model_checkpoint, model_checkpoint_path,
+              metadata={"filter_mode": getattr(config, "filter_mode", "legacy")})
 
     other_checkpoint = {
         "config": config,

@@ -289,9 +289,36 @@ See [`mini_stu/README.md`](mini_stu/README.md) for complete documentation and [`
 | `vocab_size` | int | 200064 | Vocabulary size |
 | `use_hankel_L` | bool | False | Use Hankel-L (single branch) formulation |
 | `use_approx` | bool | True | Use approx mode (~50x fewer STU params, recommended) |
+| `filter_mode` | str | `independent` | Projection layout for signed approximate STU layers |
 | `use_flash_fft` | bool | True | Use Flash FFT for convolutions |
 | `stu_enable_mlp_sandwich` | bool | False | Enable MLP sandwiching for STU |
 | `torch_dtype` | dtype | bfloat16 | Model parameter dtype |
+
+### Signed filters and checkpoints
+
+For `use_approx=True` and `use_hankel_L=False`, the kernel at lag `l` is
+`plus[l] + (-1)**l * minus[l]`. Using identical projections cancels every
+odd lag, including the previous token. Record the `filter_mode` in each
+comparison. Set it on the model config or in the training JSON.
+
+| Mode | Filter projection | Budget for K filters and D channels |
+| --- | --- | --- |
+| `independent` (new runs) | Learn both signs over the complete bank | 2KD |
+| `split` | Use the last ceil(K/2) columns for plus and last floor(K/2) for minus | KD |
+| `legacy` | Tie both signs to reproduce the old behavior | KD |
+
+The input projection is shared in all modes. Split requires K ≥ 2 and
+retains the original filter bank on disk. Full STU and single-branch
+Hankel-L keep their existing layouts.
+
+Training resumes use the saved mode to preserve optimizer state.
+Untagged training checkpoints and older Hugging Face configs use
+`legacy`. To start a comparison, use separate empty log directories.
+For a weights-only warm start, loading an old PyTorch state dict into
+`independent` with `strict=True` copies the original projection into
+both signs. This preserves the initial response up to roundoff and
+allows the signs to diverge during training. Use a fresh optimizer in
+this case. Split has different parameter shapes and needs its own run.
 
 ### Example Configurations
 

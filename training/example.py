@@ -16,6 +16,7 @@ from torch.optim import AdamW
 from dataloader import DistributedDataloader
 from distributed import (
     cleanup_distributed,
+    filter_mode_for_run,
     find_checkpoint,
     load_checkpoint,
     save_checkpoint,
@@ -106,6 +107,12 @@ def main():
             logging.info("World size is 1, disabling sharding.")
         sharding_strategy = "no_shard"
 
+    # Create the log directory to write checkpoints to and log to
+    log_dir = "log"
+    os.makedirs(log_dir, exist_ok=True)
+
+    checkpoints = find_checkpoint(log_dir)
+
     config = FlashSTUConfig(
         bsz=bsz,
         n_embd=n_embd,
@@ -121,6 +128,7 @@ def main():
         use_hankel_L=use_hankel_L,
         use_flash_fft=use_flash_fft,
         use_approx=use_approx,
+        filter_mode=filter_mode_for_run(config, checkpoints),
         use_attn=use_attn,
         softcap=softcap,
         torch_dtype=torch_dtype,
@@ -167,11 +175,6 @@ def main():
         fused=torch.cuda.is_available(),
     )
 
-    # Create the log directory to write checkpoints to and log to
-    log_dir = "log"
-    os.makedirs(log_dir, exist_ok=True)
-
-    checkpoints = find_checkpoint(log_dir)
     if checkpoints:
         model_checkpoint, misc_checkpoint = checkpoints
         model, optimizer, start_step, best_val_loss = load_checkpoint(

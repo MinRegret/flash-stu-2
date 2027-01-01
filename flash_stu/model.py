@@ -78,12 +78,12 @@ class FlashSTU(PreTrainedModel):
         for layer_idx in range(self.n_layers):
             # For more complex %-split arrangements, see https://arxiv.org/pdf/2406.07887
             if layer_idx % 2 == 0:
-                self.layers.append(STULayer(config, self.phi, self.n))
+                self.layers.append(STULayer(config, self.phi, self.n, init_weights=False))
             else:
                 self.layers.append(
                     AttentionLayer(config)
                     if config.use_attn
-                    else STULayer(config, self.phi, self.n)
+                    else STULayer(config, self.phi, self.n, init_weights=False)
                 )
 
         # Final layer norm
@@ -335,6 +335,13 @@ class FlashSTU(PreTrainedModel):
             "attention_mask": attention_mask,
         }
 
+    # Transformers reconstructs tied parameters after loading safetensors.
+    def get_input_embeddings(self):
+        return self.tok_emb
+
+    def get_output_embeddings(self):
+        return self.lm_head
+
     def save_pretrained(self, save_directory: str, **kwargs):
         """
         Save model and configuration to a directory.
@@ -363,6 +370,9 @@ class FlashSTU(PreTrainedModel):
         Returns:
             Loaded FlashSTU model
         """
+        # Honor the saved precision unless the caller requests a conversion.
+        if "dtype" not in kwargs:
+            kwargs.setdefault("torch_dtype", "auto")
         return super().from_pretrained(*args, **kwargs)
 
     def get_num_params(self, non_embedding: bool = False) -> int:
@@ -375,26 +385,10 @@ class FlashSTU(PreTrainedModel):
         Returns:
             Number of parameters
         """
+        # parameters() already deduplicates the tied input/output weight.
         n_params = sum(p.numel() for p in self.parameters())
-        
         if non_embedding:
-            # Subtract embedding parameters
-            if hasattr(self, "tok_emb"):
-                n_params -= self.tok_emb.weight.numel()
-            # Account for weight tying
-            if hasattr(self, "tok_emb") and hasattr(self, "lm_head"):
-                if self.tok_emb.weight is self.lm_head.weight:
-                    # Weights are tied, already subtracted
-                    pass
-                else:
-                    # Not tied, subtract lm_head too
-                    n_params -= self.lm_head.weight.numel()
-        else:
-            # Account for weight tying in total count
-            if hasattr(self, "tok_emb") and hasattr(self, "lm_head"):
-                if self.tok_emb.weight is self.lm_head.weight:
-                    n_params -= self.tok_emb.weight.numel()
-        
+            n_params -= self.tok_emb.weight.numel()
         return n_params
 
     def _get_num_params(self):
@@ -436,13 +430,7 @@ class FlashSTU(PreTrainedModel):
         elif isinstance(module, nn.Embedding):
             torch.nn.init.normal_(module.weight, mean=0.0, std=self.std)
         elif isinstance(module, STU):
-            if self.use_approx:
-                torch.nn.init.xavier_normal_(module.M_inputs)
-                torch.nn.init.xavier_normal_(module.M_filters)
-            else:
-                torch.nn.init.xavier_normal_(module.M_phi_plus)
-                if not self.use_hankel_L:
-                    torch.nn.init.xavier_normal_(module.M_phi_minus)
+            module.reset_parameters()
         elif isinstance(module, Attention):
             torch.nn.init.xavier_normal_(module.c_attn.weight)
             if module.c_attn.bias is not None:

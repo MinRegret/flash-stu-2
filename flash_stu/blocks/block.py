@@ -82,6 +82,7 @@ class FlashSTUBlock(nn.Module):
                 'torch_dtype': torch_dtype,
                 'use_attn': use_attention,
                 'use_approx': kwargs.get('use_approx', True),
+                'filter_mode': kwargs.get('filter_mode', 'independent'),
                 'use_hankel_L': kwargs.get('use_hankel_L', False),
                 'softcap': 50.0,
                 'n_layers': 1,

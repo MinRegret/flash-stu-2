@@ -26,7 +26,7 @@ except ImportError as e:
 
 
 class STULayer(nn.Module):
-    def __init__(self, config, phi, n):
+    def __init__(self, config, phi, n, *, init_weights=True):
         super(STULayer, self).__init__()
         self.config = config
         self.stu_norm = (
@@ -53,7 +53,7 @@ class STULayer(nn.Module):
             # Activation (SiLU/Swish)
             self.stu_mlp_act = nn.SiLU()
             # STU operates on the activated dimension
-            self.stu = STU(config, phi, n, feature_dim=self.stu_mlp_hidden_size)
+            self.stu = STU(config, phi, n, feature_dim=self.stu_mlp_hidden_size, init_weights=init_weights)
             # Down-project back to d_model
             self.stu_mlp_out_proj = nn.Linear(
                 self.stu_mlp_hidden_size,
@@ -62,7 +62,7 @@ class STULayer(nn.Module):
                 dtype=config.torch_dtype,
             )
         else:
-            self.stu = STU(config, phi, n)
+            self.stu = STU(config, phi, n, init_weights=init_weights)
         
         self.mlp_norm = (
             TritonNorm(config.n_embd)
